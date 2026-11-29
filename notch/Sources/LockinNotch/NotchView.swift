@@ -17,6 +17,10 @@ final class NotchView: NSView {
 
     /// Where each button was last drawn, for telling what a click landed on.
     private var buttons: [(id: ButtonID, rect: NSRect)] = []
+    /// The album cover for the track on show, once it has been fetched.
+    var artwork: NSImage? {
+        didSet { needsDisplay = true }
+    }
     private var hovered: ButtonID? {
         didSet { if hovered != oldValue { needsDisplay = true } }
     }
@@ -183,39 +187,60 @@ final class NotchView: NSView {
         let summaryY = top + Layout.summaryTop + Layout.lineHeight / 2
         draw(scene.summary, Fonts.label, palette.dim, x: left, centreY: summaryY, align: .left)
 
+        if let goalFill = scene.goalFill {
+            let goalBar = NSRect(
+                x: left, y: top + Layout.goalBarTop, width: right - left,
+                height: Layout.goalBarHeight)
+            drawBar([goalFill], in: goalBar, gap: 0, fill: palette.text, track: palette.track)
+        }
+
         guard let music = scene.music else { return }
-        let songY = top + Layout.songTop + Layout.lineHeight / 2
+        let musicTop = top + Layout.musicTop
+        let buttonsY = musicTop + Layout.artSize / 2
         var x = right
         for (id, label) in [
             (ButtonID.next, "next"), (.playPause, music.isPlaying ? "pause" : "play"),
             (.previous, "prev"),
         ] {
-            x = drawButton(id, label, palette, x: x, centreY: songY, primary: false) - 14
+            x = drawButton(id, label, palette, x: x, centreY: buttonsY, primary: false) - 14
         }
 
-        let song = NSMutableAttributedString(
-            string: "spotify ", attributes: [.font: Fonts.label, .foregroundColor: palette.dim])
+        // The cover, then the track beside it. A paused track goes grey, cover and all.
+        var textLeft = left
+        if music.artworkURL != nil {
+            let square = NSRect(x: left, y: musicTop, width: Layout.artSize, height: Layout.artSize)
+            palette.track.setFill()
+            square.fill()
+            artwork?.draw(
+                in: square, from: .zero, operation: .sourceOver,
+                fraction: music.isPlaying ? 1 : 0.45, respectFlipped: true,
+                hints: [.interpolation: NSImageInterpolation.high])
+            textLeft = square.maxX + 10
+        }
         let nameColour = music.isPlaying ? palette.text : palette.dim
-        song.append(
-            NSAttributedString(
-                string: music.name, attributes: [.font: Fonts.label, .foregroundColor: nameColour]))
-        song.append(
-            NSAttributedString(
-                string: " \(music.artist)",
-                attributes: [.font: Fonts.label, .foregroundColor: palette.dim]))
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        song.addAttribute(
-            .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: song.length))
-        let height = song.size().height
-        song.draw(
-            with: NSRect(x: left, y: songY - height / 2, width: x - 8 - left, height: height),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let textWidth = x - 8 - textLeft
+        drawLine(music.name, nameColour, x: textLeft, centreY: musicTop + 10, width: textWidth)
+        drawLine(music.artist, palette.dim, x: textLeft, centreY: musicTop + 27, width: textWidth)
 
         let songBar = NSRect(
             x: left, y: top + Layout.songBarTop, width: right - left, height: Layout.songBarHeight)
         drawBar(
             [music.progress], in: songBar, gap: 0, fill: nameColour, track: palette.track)
+    }
+
+    /// Draws one line of label text, cut short with an ellipsis if it will not fit.
+    private func drawLine(
+        _ text: String, _ colour: NSColor, x: CGFloat, centreY: CGFloat, width: CGFloat
+    ) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let string = NSAttributedString(
+            string: text,
+            attributes: [.font: Fonts.label, .foregroundColor: colour, .paragraphStyle: paragraph])
+        let height = string.size().height
+        string.draw(
+            with: NSRect(x: x, y: centreY - height / 2, width: max(0, width), height: height),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     /// Draws one line of text and returns the rectangle it took.

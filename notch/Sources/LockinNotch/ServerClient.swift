@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import NotchCore
 
 /// Talks to the local `study` server: follows its event stream, and sends the
@@ -58,6 +58,52 @@ final class ServerClient {
         _ = await send("POST", "api/session/\(command)")
     }
 
+    /// Pauses the timer and does not return until a page has confirmed it,
+    /// or it is clear none will. This blocks on purpose: it is called as the
+    /// Mac goes to sleep, and the Mac waits for the caller before it does.
+    func pauseAndWait(timeout: TimeInterval = 1.5) -> Bool {
+        final class Outcome: @unchecked Sendable {
+            private let lock = NSLock()
+            private var confirmed = false
+            func set(_ value: Bool) { lock.withLock { confirmed = value } }
+            var value: Bool { lock.withLock { confirmed } }
+        }
+        struct Reply: Decodable { let confirmed: Bool }
+
+        let url = base.appending(path: "api/session/pause")
+            .appending(queryItems: [URLQueryItem(name: "confirm", value: "1")])
+        let outcome = Outcome()
+        let done = DispatchSemaphore(value: 0)
+        // The reply arrives on the session's own queue, so waiting here is safe.
+        let task = session.dataTask(with: command("POST", url)) { data, _, _ in
+            if let data, let reply = try? JSONDecoder().decode(Reply.self, from: data) {
+                outcome.set(reply.confirmed)
+            }
+            done.signal()
+        }
+        task.resume()
+        if done.wait(timeout: .now() + timeout) == .timedOut { task.cancel() }
+        return outcome.value
+    }
+
+    /// Asks the server where the timer stands right now, rather than trusting
+    /// the last thing heard on the stream.
+    func status() async -> Status? {
+        guard let data = await send("GET", "api/session"),
+            case .status(_, _, let status) = ServerMessage.parse(json: data)
+        else { return nil }
+        return status
+    }
+
+    /// Fetches an album cover. Only over HTTPS, and nothing implausibly large.
+    func image(_ url: URL) async -> NSImage? {
+        guard url.scheme == "https",
+            let (data, response) = try? await session.data(from: url),
+            (response as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000
+        else { return nil }
+        return NSImage(data: data)
+    }
+
     func nowPlaying() async -> NowPlaying? {
         await decode(send("GET", "api/spotify"))
     }
@@ -71,14 +117,19 @@ final class ServerClient {
         data.flatMap { try? JSONDecoder().decode(NowPlaying.self, from: $0) }
     }
 
-    private func send(_ method: String, _ path: String) async -> Data? {
-        var request = URLRequest(url: base.appending(path: path))
+    private func command(_ method: String, _ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 6
         // The server only takes commands from its own origin carrying this
         // header, which keeps other web pages out. This app plays by the same rule.
         request.setValue(base.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("1", forHTTPHeaderField: "x-lockin-bridge")
+        return request
+    }
+
+    private func send(_ method: String, _ path: String) async -> Data? {
+        let request = command(method, base.appending(path: path))
         guard let (data, response) = try? await session.data(for: request),
             let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
         else { return nil }

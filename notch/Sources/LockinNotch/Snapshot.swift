@@ -13,7 +13,8 @@ func renderSnapshots(to directory: String) -> Bool {
     func status(_ phase: Phase, _ total: Double, _ clock: Clock, ends: [Double] = []) -> Status {
         Status(
             phase: phase, totalMs: total, clock: clock, stretchEnds: ends.map { $0 * minute },
-            todayMs: 100 * minute, todaySessions: 3, streakDays: 7)
+            todayMs: 100 * minute, todaySessions: 3, streakDays: 7, goalMs: 300 * minute,
+            pauseWhenAway: true)
     }
     let quarters = [6.25, 12.5, 18.75, 25]
     let focus = status(
@@ -24,7 +25,12 @@ func renderSnapshots(to directory: String) -> Bool {
         ends: [25, 50, 90, 180])
     let track = Track(
         name: "Midnight City (Eric Prydz Private Remix)", artist: "M83", durationMs: 240_000,
-        positionMs: 96_000)
+        positionMs: 96_000, artworkUrl: "https://example.invalid/cover")
+    // A stand-in cover, so no snapshot depends on the network.
+    let cover = NSImage(size: NSSize(width: 72, height: 72), flipped: false) { rect in
+        NSGradient(colors: [.systemPink, .systemIndigo, .systemTeal])?.draw(in: rect, angle: 45)
+        return true
+    }
 
     func state(_ configure: (inout NotchState) -> Void) -> NotchState {
         var state = NotchState()
@@ -97,6 +103,7 @@ func renderSnapshots(to directory: String) -> Bool {
             let size = Layout.size(for: scene, metrics: metrics)
             let view = NotchView(scene: scene, metrics: metrics)
             view.frame = NSRect(origin: .zero, size: size)
+            view.artwork = cover
 
             let canvasSize = CGSize(width: canvasWidth, height: size.height + 24)
             guard let canvas = bitmap(canvasSize, scale),

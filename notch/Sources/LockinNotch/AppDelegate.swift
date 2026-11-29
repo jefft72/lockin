@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let view: NotchView
     private var state = NotchState()
     private var latch = AlertLatch()
+    private var away = AwayTracker()
+    private var rehearsals: [DispatchSourceSignal] = []
+    /// The cover being shown, or fetched, so each one is only asked for once.
+    private var artworkURL: String?
     private var metrics = NotchMetrics.virtual(menuBarHeight: 24)
     private var lastMode: Mode?
 
@@ -37,8 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    /// Set when this copy was started to be put through its paces by a test.
+    private var isRehearsal: Bool {
+        ProcessInfo.processInfo.environment["LOCKIN_NOTCH_SIGNALS"] != nil
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        retireOlderCopies()
+        // A rehearsal copy leaves the real one alone.
+        if !isRehearsal { retireOlderCopies() }
 
         panel.contentView = view
         view.onPointer = { [weak self] inside in self?.pointer(inside: inside) }
@@ -48,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        watchForAbsence()
+        watchForRehearsals()
         refresh()
 
         Task {
@@ -66,6 +78,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         where other != NSRunningApplication.current {
             print("replacing older copy \(other.processIdentifier)")
             if !other.terminate() { other.forceTerminate() }
+        }
+    }
+
+    // MARK: Absence
+
+    /// Listens for the Mac going to sleep, locking, or being handed to another
+    /// user. These use selectors rather than blocks on purpose: the system
+    /// calls them directly and waits, which is what lets a pause be confirmed
+    /// before the Mac actually sleeps.
+    private func watchForAbsence() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
+            self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification,
+            object: nil)
+        workspace.addObserver(
+            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        workspace.addObserver(
+            self, selector: #selector(switchedOut),
+            name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        workspace.addObserver(
+            self, selector: #selector(switchedIn),
+            name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        // The lock screen has no public notification. These are the names
+        // macOS itself has posted for it for many years.
+        let system = DistributedNotificationCenter.default()
+        system.addObserver(
+            self, selector: #selector(locked), name: .init("com.apple.screenIsLocked"), object: nil)
+        system.addObserver(
+            self, selector: #selector(unlocked), name: .init("com.apple.screenIsUnlocked"),
+            object: nil)
+    }
+
+    /// A development aid, off unless asked for: with LOCKIN_NOTCH_SIGNALS set,
+    /// SIGUSR1 and SIGUSR2 stand in for the screen locking and unlocking, so
+    /// the whole pause-and-resume path can be exercised without locking a Mac.
+    private func watchForRehearsals() {
+        guard isRehearsal else { return }
+        for (number, reason) in [(SIGUSR1, true), (SIGUSR2, false)] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    if reason { self?.leave(.locked) } else { self?.comeBack(.locked) }
+                }
+            }
+            source.resume()
+            rehearsals.append(source)
+        }
+    }
+
+    @objc private func willSleep() { leave(.asleep) }
+    @objc private func didWake() { comeBack(.asleep) }
+    @objc private func locked() { leave(.locked) }
+    @objc private func unlocked() { comeBack(.locked) }
+    @objc private func switchedOut() { leave(.switchedOut) }
+    @objc private func switchedIn() { comeBack(.switchedOut) }
+
+    private func leave(_ reason: AwayReason) {
+        guard away.leave(reason, status: state.status, now: now) else {
+            print("away (\(reason)): nothing to pause")
+            return
+        }
+        let confirmed = client.pauseAndWait()
+        away.paused(confirmed)
+        print("away (\(reason)): \(confirmed ? "paused the session" : "no page confirmed a pause")")
+    }
+
+    private func comeBack(_ reason: AwayReason) {
+        guard away.comeBack(reason) else {
+            print("back (\(reason)): nothing to resume")
+            return
+        }
+        Task {
+            // Ask afresh: the stream may not have caught up after a sleep, and a
+            // session that is no longer paused must not be started over.
+            guard let status = await client.status(), status.isPaused, status.phase.isWork else {
+                print("back (\(reason)): the session is no longer paused, leaving it")
+                return
+            }
+            print("back (\(reason)): resuming the session")
+            await client.timer("start")
         }
     }
 
@@ -154,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         place(scene, on: screen)
         keepTime(scene)
         followMusic(scene)
+        showArtwork(scene.music?.artworkURL)
     }
 
     private func place(_ scene: Scene, on screen: NSScreen?) {
@@ -212,6 +306,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if scene.mode != .expanded {
             musicTask?.cancel()
             musicTask = nil
+        }
+    }
+
+    /// Fetches the cover for the track on show, once per track.
+    private func showArtwork(_ address: String?) {
+        guard address != artworkURL else { return }
+        artworkURL = address
+        view.artwork = nil
+        guard let address, let url = URL(string: address) else { return }
+        Task {
+            let image = await client.image(url)
+            // The track may have changed while this one was on its way.
+            guard artworkURL == address else { return }
+            view.artwork = image
+            print(image == nil ? "no cover could be fetched" : "cover loaded")
         }
     }
 
