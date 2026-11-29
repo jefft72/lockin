@@ -50,7 +50,7 @@ test("sends transport commands with the bridge header", async ({ app }) => {
 	await advance(app, 3000);
 
 	const strip = app.locator(".now-playing");
-	await strip.getByRole("button", { name: "pause" }).click();
+	await strip.getByRole("button", { name: "pause", exact: true }).click();
 	await expect(strip).toHaveAttribute("data-state", "paused");
 	await expect(strip.getByRole("button", { name: "play", exact: true })).toBeVisible();
 	await strip.getByRole("button", { name: "next track" }).click();

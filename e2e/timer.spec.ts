@@ -96,7 +96,7 @@ test.describe("setting the duration", () => {
 test("space starts the timer even right after a mouse click", async ({ app }) => {
 	await app.getByRole("button", { name: "45 minutes" }).click();
 	await app.keyboard.press("Space");
-	await expect(app.getByRole("button", { name: "pause" })).toBeVisible();
+	await expect(app.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 	await advance(app, MINUTE);
 	await expectClock(app, "44:00");
 });
@@ -105,7 +105,7 @@ test("holding a key down does not flicker the timer", async ({ app }) => {
 	await app.keyboard.down("Space");
 	for (let i = 0; i < 5; i++) await app.keyboard.down("Space");
 	await app.keyboard.up("Space");
-	await expect(app.getByRole("button", { name: "pause" })).toBeVisible();
+	await expect(app.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 
 	// Arrows are the exception: holding one keeps stepping.
 	await app.keyboard.press("r");

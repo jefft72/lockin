@@ -206,7 +206,7 @@ test("two tabs share one timer and bank a session exactly once", async ({ app, c
 	await expectClock(other, "25:00");
 
 	await app.keyboard.press("Space");
-	await expect(other.getByRole("button", { name: "pause" })).toBeVisible();
+	await expect(other.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 	await context.clock.fastForward(10 * MINUTE);
 	await expectClock(other, "15:00");
 

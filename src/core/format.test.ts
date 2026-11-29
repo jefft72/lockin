@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockDigits, clockText, spanText } from "./format.ts";
+import { clockDigits, clockText, goalText, spanText } from "./format.ts";
 import { MINUTE, SECOND } from "./timer.ts";
 
 describe("clockText", () => {
@@ -12,6 +12,14 @@ describe("clockText", () => {
 
 	it("grows a third minute digit past 99 minutes", () => {
 		expect(clockDigits(180 * 60)).toEqual({ minutes: "180", seconds: "00" });
+	});
+});
+
+describe("goalText", () => {
+	it("drops the minutes from a goal in whole hours", () => {
+		expect(goalText(5 * 60 * MINUTE)).toBe("5h");
+		expect(goalText(330 * MINUTE)).toBe("5h 30m");
+		expect(goalText(30 * MINUTE)).toBe("30m");
 	});
 });
 

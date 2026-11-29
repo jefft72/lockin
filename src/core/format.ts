@@ -13,6 +13,11 @@ export function clockText(totalSeconds: number): string {
 	return `${minutes}:${seconds}`;
 }
 
+/** A daily goal: "5h" when it is whole hours, otherwise like any other span. */
+export function goalText(ms: number): string {
+	return ms >= 60 * MINUTE && ms % (60 * MINUTE) === 0 ? `${ms / (60 * MINUTE)}h` : spanText(ms);
+}
+
 /** A span of time for humans: "45m", "1h 05m". Rounds down to whole minutes. */
 export function spanText(ms: number): string {
 	const totalMinutes = Math.floor(Math.max(0, ms) / MINUTE);

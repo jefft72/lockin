@@ -257,8 +257,10 @@ button:focus-visible {
 	min-height: 1.6em;
 }
 
-.stage-footer > button {
+.switches {
 	flex: none;
+	flex-wrap: nowrap;
+	gap: 0 3ch;
 }
 
 /* now playing */
@@ -375,6 +377,32 @@ button:focus-visible {
 .bank .total {
 	margin: 0.75rem 0 0.9rem;
 	font-size: 2.75rem;
+}
+
+.goal {
+	display: flex;
+	justify-content: space-between;
+	gap: 2ch;
+}
+
+.goal .row {
+	flex-wrap: nowrap;
+	gap: 0 2ch;
+}
+
+.goal-bar {
+	height: 2px;
+	margin-top: 6px;
+	background: var(--line);
+}
+
+.goal-bar i {
+	display: block;
+	height: 100%;
+	background: var(--fg);
+	transform: scaleX(var(--fill, 0));
+	transform-origin: 0 50%;
+	transition: transform 200ms linear;
 }
 
 .stacks {
@@ -516,6 +544,10 @@ button:focus-visible {
 		gap: 1rem 4ch;
 	}
 
+	.switches {
+		flex-wrap: wrap;
+	}
+
 	.now-playing {
 		flex-basis: 100%;
 	}
@@ -535,7 +567,8 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
 	.clock,
 	.checkpoints,
-	.checkpoints i::after {
+	.checkpoints i::after,
+	.goal-bar i {
 		transition: none;
 	}
 }

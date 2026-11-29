@@ -1,5 +1,6 @@
-import { spanText } from "../core/format.ts";
+import { goalText, spanText } from "../core/format.ts";
 import type { Audit, Ledger, LedgerEntry } from "../core/ledger.ts";
+import { GOAL_STEP } from "../core/prefs.ts";
 import { REWARDS } from "../core/rewards.ts";
 import { recentDays, summarize } from "../core/stats.ts";
 import { MINUTE } from "../core/timer.ts";
@@ -9,6 +10,7 @@ import { FlipText } from "./flip-text.ts";
 export interface BankActions {
 	exportLedger(): void;
 	importLedger(file: File): void;
+	adjustGoal(deltaMs: number): void;
 }
 
 const DAYS_SHOWN = 7;
@@ -29,6 +31,9 @@ export class BankView {
 	private readonly total = new FlipText("0m");
 	private readonly today = el("p");
 	private readonly streak = el("p");
+	private readonly goal = el("p");
+	private readonly goalBar = el("div", { class: "goal-bar", role: "progressbar" }, el("i"));
+	private goalMs = 0;
 	private readonly chart = el("div", { class: "stacks", role: "img" });
 	private readonly list = el("ol", { class: "list" });
 	private readonly tabs = new Map<Tab, HTMLButtonElement>();
@@ -61,11 +66,31 @@ export class BankView {
 		const importButton = button("import");
 		importButton.addEventListener("click", () => picker.click());
 
+		const less = button("−", { "aria-label": "lower the goal", title: "lower the goal" });
+		less.addEventListener("click", () => actions.adjustGoal(-GOAL_STEP));
+		const more = button("+", { "aria-label": "raise the goal", title: "raise the goal" });
+		more.addEventListener("click", () => actions.adjustGoal(GOAL_STEP));
+		const goalRow = el(
+			"div",
+			{ class: "goal" },
+			this.goal,
+			el("span", { class: "row" }, less, more),
+		);
+
 		this.total.el.classList.add("total");
 		this.el = el(
 			"aside",
 			{ class: "bank", "aria-label": "bank" },
-			el("header", {}, el("p", {}, "bank"), this.total.el, this.today, this.streak),
+			el(
+				"header",
+				{},
+				el("p", {}, "bank"),
+				this.total.el,
+				this.today,
+				this.streak,
+				goalRow,
+				this.goalBar,
+			),
 			this.chart,
 			tabs,
 			this.list,
@@ -94,8 +119,27 @@ export class BankView {
 			"streak ",
 			el("b", {}, `${summary.streakDays} ${summary.streakDays === 1 ? "day" : "days"}`),
 		);
+		this.renderGoal(summary.todayMs);
 		this.renderChart(droppedId);
 		this.renderList();
+	}
+
+	/** Sets the daily goal and redraws how far along today is. */
+	setGoal(goalMs: number): void {
+		this.goalMs = goalMs;
+		this.renderGoal(summarize(this.ledger, this.now).todayMs);
+	}
+
+	private renderGoal(todayMs: number): void {
+		const done = this.goalMs > 0 ? Math.min(1, todayMs / this.goalMs) : 0;
+		this.goal.replaceChildren(
+			"goal ",
+			el("b", {}, spanText(todayMs)),
+			` / ${goalText(this.goalMs)}`,
+		);
+		this.goalBar.setAttribute("aria-valuenow", String(Math.round(done * 100)));
+		this.goalBar.setAttribute("aria-label", "today's goal");
+		(this.goalBar.firstElementChild as HTMLElement).style.setProperty("--fill", done.toFixed(4));
 	}
 
 	setAudit(audit: Audit, entries: number): void {

@@ -1,5 +1,6 @@
 import { clockText, spanText } from "./core/format.ts";
 import { audit, type Ledger, parseLedger } from "./core/ledger.ts";
+import { clampGoal, defaultPrefs, type Prefs, parsePrefs } from "./core/prefs.ts";
 import { newlyEarned } from "./core/rewards.ts";
 import { dayKey, summarize } from "./core/stats.ts";
 import { statusOf } from "./core/status.ts";
@@ -26,7 +27,7 @@ import { startTicker } from "./platform/ticker.ts";
 import { ScreenAwake } from "./platform/wakelock.ts";
 import { BankView } from "./ui/bank.ts";
 import { Board } from "./ui/board.ts";
-import { button } from "./ui/dom.ts";
+import { button, el } from "./ui/dom.ts";
 import { NowPlayingView } from "./ui/now-playing.ts";
 import { Stage } from "./ui/stage.ts";
 
@@ -44,15 +45,8 @@ const TYPING_WINDOW_MS = 1500;
 /** Time for a freshly banked block to fall and settle before any reward is shown. */
 const BOARD_DELAY_MS = 1200;
 
-interface Prefs {
-	readonly sound: boolean;
-}
-
-function parsePrefs(value: unknown): Prefs | null {
-	if (typeof value !== "object" || value === null) return null;
-	const { sound } = value as Record<string, unknown>;
-	return typeof sound === "boolean" ? { sound } : null;
-}
+/** Put on the reward board when a deposit takes today past the goal. */
+const GOAL_LABEL = "DAILY GOAL";
 
 /** Runs `task` now if the tab is showing, otherwise the next time it is. */
 function whenVisible(task: () => void): void {
@@ -82,8 +76,8 @@ export function startApp(root: HTMLElement): void {
 	let state: TimerState = timerStore.load() ?? initialState;
 
 	const prefsStore = jsonStore("lockin.prefs.v1", parsePrefs);
+	let prefs: Prefs = prefsStore.load() ?? defaultPrefs;
 	const chime = new Chime();
-	chime.enabled = prefsStore.load()?.sound ?? true;
 	// Sound is only allowed after a gesture, so take the first one on offer.
 	// A run restored by a reload can then still chime when it ends.
 	for (const gesture of ["pointerdown", "keydown"] as const) {
@@ -110,21 +104,33 @@ export function startApp(root: HTMLElement): void {
 		selectPhase: (phase) => dispatch({ type: "selectPhase", phase }),
 	});
 
-	const soundButton = button("");
-	const setSound = (on: boolean) => {
-		chime.enabled = on;
-		soundButton.textContent = on ? "sound on" : "sound off";
-		soundButton.setAttribute("aria-pressed", String(on));
-	};
-	setSound(chime.enabled);
-	soundButton.addEventListener("click", () => {
-		setSound(!chime.enabled);
-		prefsStore.save({ sound: chime.enabled });
+	// Each switch is a word and its state. The tooltip says what it does.
+	const switches = (
+		[
+			["sound", "sound", "beep at checkpoints and when a session ends"],
+			[
+				"pauseMusic",
+				"music pause",
+				"pause Spotify when a session stops, and carry on when it resumes",
+			],
+			[
+				"pauseWhenAway",
+				"sleep pause",
+				"pause a session when the Mac sleeps or locks, and carry on after",
+			],
+		] as const
+	).map(([key, label, title]) => {
+		const control = button("", { title });
+		control.addEventListener("click", () => setPrefs({ [key]: !prefs[key] }));
+		return { key, label, control };
 	});
 
 	const nowPlaying = new NowPlayingView((command) => music.send(command));
 	const music = watchNowPlaying((sample, at) => nowPlaying.update(sample, at));
-	stage.footer.append(nowPlaying.el, soundButton);
+	stage.footer.append(
+		nowPlaying.el,
+		el("div", { class: "row switches" }, ...switches.map((item) => item.control)),
+	);
 
 	const bankStore = ledgerStore();
 	let ledger: Ledger = bankStore.read();
@@ -134,13 +140,31 @@ export function startApp(root: HTMLElement): void {
 			download(`lockin-ledger-${dayKey(Date.now())}.json`, JSON.stringify(ledger, null, "\t"));
 		},
 		importLedger: (file) => void importLedger(file),
+		adjustGoal: (deltaMs) => setPrefs({ goalMs: clampGoal(prefs.goalMs + deltaMs) }),
 	});
 
 	// Lets the notch app follow along, and start or pause the timer from there.
 	const link = linkSession((event) => dispatch(event));
-	/** Tells the server where the timer and today's bank stand. */
+	/** Tells the server where the timer, today's bank and the preferences stand. */
 	function publish(): void {
-		link.publish(statusOf(state, summarize(ledger, Date.now())));
+		link.publish(statusOf(state, summarize(ledger, Date.now()), prefs));
+	}
+
+	/** Makes everything on the page and beyond it match the preferences. */
+	function applyPrefs(): void {
+		chime.enabled = prefs.sound;
+		for (const { key, label, control } of switches) {
+			control.textContent = `${label} ${prefs[key] ? "on" : "off"}`;
+			control.setAttribute("aria-pressed", String(prefs[key]));
+		}
+		bank.setGoal(prefs.goalMs);
+		publish();
+	}
+
+	function setPrefs(change: Partial<Prefs>): void {
+		prefs = { ...prefs, ...change };
+		prefsStore.save(prefs);
+		applyPrefs();
 	}
 
 	/** Redraws the bank and re-verifies the chain behind it. */
@@ -169,7 +193,14 @@ export function startApp(root: HTMLElement): void {
 		// that tab does the celebrating.
 		if (after === before) return;
 		stage.announce(`banked ${spanText(session.focusMs)}`);
-		const rewards = newlyEarned(before, after).map((reward) => reward.label);
+		const now = Date.now();
+		const reachedGoal =
+			summarize(before, now).todayMs < prefs.goalMs &&
+			summarize(after, now).todayMs >= prefs.goalMs;
+		const rewards = [
+			...(reachedGoal ? [GOAL_LABEL] : []),
+			...newlyEarned(before, after).map((reward) => reward.label),
+		];
 		// Sessions usually end with this tab in the background. Hold the board
 		// until someone is looking, then let the block land before it covers the screen.
 		whenVisible(() => setTimeout(() => board.announce(rewards), BOARD_DELAY_MS));
@@ -201,7 +232,13 @@ export function startApp(root: HTMLElement): void {
 
 	root.append(stage.el, bank.el, board.el);
 	showLedger(ledger);
+	applyPrefs();
 	bankStore.subscribe((next) => showLedger(next));
+	prefsStore.subscribe((other) => {
+		// Another tab changed a setting: follow it.
+		prefs = other ?? defaultPrefs;
+		applyPrefs();
+	});
 
 	function render(spin: boolean): void {
 		const now = Date.now();
@@ -313,7 +350,7 @@ export function startApp(root: HTMLElement): void {
 				stage.actions.bank();
 				break;
 			case "m":
-				soundButton.click();
+				setPrefs({ sound: !prefs.sound });
 				break;
 			default: {
 				if (!/^\d$/.test(event.key) || state.run) return;

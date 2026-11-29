@@ -100,7 +100,7 @@ test("start and pause from outside the page drive the timer", async ({ page, req
 	await expect.poll(async () => (await session(request)).pages).toBe(1);
 
 	expect((await command(request, "start")).status()).toBe(202);
-	await expect(page.getByRole("button", { name: "pause" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 	await expect(page.getByRole("timer")).toHaveAttribute("aria-label", /^(25:00|24:5\d) remaining$/);
 
 	expect((await command(request, "pause")).status()).toBe(202);
@@ -108,7 +108,7 @@ test("start and pause from outside the page drive the timer", async ({ page, req
 	await expect.poll(async () => (await session(request)).status.clock.kind).toBe("paused");
 
 	expect((await command(request, "start")).status()).toBe(202);
-	await expect(page.getByRole("button", { name: "pause" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 });
 
 test("a command reaches every tab and they agree on the result", async ({
@@ -124,7 +124,7 @@ test("a command reaches every tab and they agree on the result", async ({
 	await command(request, "start");
 	const stored = (tab: Page) => tab.evaluate(() => localStorage.getItem("lockin.timer.v1"));
 	for (const tab of [page, other])
-		await expect(tab.getByRole("button", { name: "pause" })).toBeVisible();
+		await expect(tab.getByRole("button", { name: "pause", exact: true })).toBeVisible();
 	// Both tabs ran the same stamped event, so there is one run, not two.
 	expect(JSON.parse((await stored(page)) ?? "{}").run.id).toMatch(/^[0-9a-f-]{36}$/);
 	expect(await stored(other)).toBe(await stored(page));
