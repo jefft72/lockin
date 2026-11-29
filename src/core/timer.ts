@@ -103,7 +103,7 @@ export function isWork(phase: Phase): boolean {
 }
 
 /** How long a run started now could last. */
-function armedMs(state: TimerState): number {
+export function armedMs(state: TimerState): number {
 	return state.phase === "stopwatch" ? STOPWATCH_CAP : state.durations[state.phase];
 }
 
@@ -142,7 +142,7 @@ export function reading(state: TimerState, now: number): Reading {
  * equal parts. A stopwatch has no length to divide, so its stretches end at
  * fixed marks instead. Breaks have none.
  */
-function stretchEnds(phase: Phase, totalMs: number): readonly number[] {
+export function stretchEnds(phase: Phase, totalMs: number): readonly number[] {
 	if (phase === "stopwatch") return [...STOPWATCH_MARKS, totalMs];
 	if (phase !== "focus") return [];
 	return Array.from({ length: STRETCHES }, (_, i) => (totalMs * (i + 1)) / STRETCHES);
@@ -253,7 +253,7 @@ export function reduce(state: TimerState, event: TimerEvent): Transition {
 	}
 }
 
-function isPhase(value: unknown): value is Phase {
+export function isPhase(value: unknown): value is Phase {
 	return PHASES.includes(value as Phase);
 }
 
