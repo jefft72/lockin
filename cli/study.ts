@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { spotifyBridge } from "../bridge/spotify.ts";
 import { plan, probe, start, stop } from "./daemon.ts";
 import { fingerprint } from "./fingerprint.ts";
+import { followMusic } from "./music-follower.ts";
 import { launchNotch, notchApp } from "./notch.ts";
 import { openBrowser } from "./open.ts";
 import { createAppServer, loadSite } from "./server.ts";
@@ -63,7 +64,9 @@ const buildOf = (root: string) => fingerprint(root, ["dist", "build", "native"])
 function serve(port: number, root: string): void {
 	const hub = sessionHub();
 	const site = loadSite(join(root, "dist"));
-	const server = createAppServer(site, spotifyBridge(), { build: buildOf(root), hub });
+	const bridge = spotifyBridge();
+	const server = createAppServer(site, bridge, { build: buildOf(root), hub });
+	followMusic(hub, bridge);
 	server.once("error", (error: NodeJS.ErrnoException) => {
 		const reason = error.code === "EADDRINUSE" ? `port ${port} is already in use` : error.message;
 		console.error(`study: ${reason}`);
