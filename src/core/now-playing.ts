@@ -6,6 +6,8 @@ export interface Track {
 	readonly album: string;
 	readonly durationMs: number;
 	readonly positionMs: number;
+	/** Where the album cover can be fetched, when Spotify has one. */
+	readonly artworkUrl: string | null;
 }
 
 export type NowPlaying =
@@ -35,8 +37,13 @@ export function parseNowPlaying(value: unknown): NowPlaying | null {
 	if (state === "unsupported" || state === "closed" || state === "stopped") return { state };
 	if (state !== "playing" && state !== "paused") return null;
 	if (typeof track !== "object" || track === null) return null;
-	const { id, name, artist, album, durationMs, positionMs } = track as Record<string, unknown>;
+	const { id, name, artist, album, durationMs, positionMs, artworkUrl } = track as Record<
+		string,
+		unknown
+	>;
 	if (!isText(id) || !isText(name) || !isText(artist) || !isText(album)) return null;
 	if (!isSpan(durationMs) || !isSpan(positionMs)) return null;
-	return { state, track: { id, name, artist, album, durationMs, positionMs } };
+	// Only ever a secure web address: this ends up being fetched.
+	const art = isText(artworkUrl) && artworkUrl.startsWith("https://") ? artworkUrl : null;
+	return { state, track: { id, name, artist, album, durationMs, positionMs, artworkUrl: art } };
 }

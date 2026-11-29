@@ -12,6 +12,7 @@ const track = {
 	album: "Something",
 	durationMs: 200_000,
 	positionMs: 42_000,
+	artworkUrl: "https://i.scdn.co/image/abc",
 };
 const playing: NowPlaying = { state: "playing", track };
 
@@ -55,6 +56,8 @@ describe("spotifyBridge", () => {
 		const bridge = spotifyBridge(run, "linux");
 		expect(await bridge.nowPlaying()).toEqual({ state: "unsupported" });
 		await bridge.send("next");
+		expect(await bridge.pauseIfPlaying()).toBe(false);
+		await bridge.resume();
 		expect(scripts).toEqual([]);
 	});
 
@@ -63,6 +66,38 @@ describe("spotifyBridge", () => {
 		const bridge = spotifyBridge(run, "darwin", 60_000);
 		await Promise.all([bridge.nowPlaying(), bridge.nowPlaying(), bridge.nowPlaying()]);
 		expect(scripts).toHaveLength(1);
+	});
+
+	it("drops an album cover that is not a secure web address", async () => {
+		for (const artworkUrl of ["http://i.scdn.co/image/abc", "file:///etc/passwd", 42, undefined]) {
+			const { run } = fakeSpotify(() =>
+				JSON.stringify({ state: "playing", track: { ...track, artworkUrl } }),
+			);
+			expect(await spotifyBridge(run, "darwin").nowPlaying()).toEqual({
+				state: "playing",
+				track: { ...track, artworkUrl: null },
+			});
+		}
+	});
+
+	it("pauses only music that is playing, and says whether it did", async () => {
+		const playingNow = fakeSpotify(() => "paused\n");
+		expect(await spotifyBridge(playingNow.run, "darwin").pauseIfPlaying()).toBe(true);
+		expect(playingNow.scripts[0]).toContain('playerState() !== "playing"');
+		expect(playingNow.scripts[0]).toContain("app.pause()");
+
+		const silent = fakeSpotify(() => "left\n");
+		expect(await spotifyBridge(silent.run, "darwin").pauseIfPlaying()).toBe(false);
+		const broken = fakeSpotify(() => Promise.reject(new Error("automation denied")));
+		expect(await spotifyBridge(broken.run, "darwin").pauseIfPlaying()).toBe(false);
+	});
+
+	it("resumes only a paused track, and never launches Spotify to do it", async () => {
+		const { run, scripts } = fakeSpotify(() => "");
+		await spotifyBridge(run, "darwin").resume();
+		expect(scripts[0]).toContain("app.running()");
+		expect(scripts[0]).toContain('playerState() === "paused"');
+		expect(scripts[0]).toContain("app.play()");
 	});
 
 	it("reads fresh after a command", async () => {
