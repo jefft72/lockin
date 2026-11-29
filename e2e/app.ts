@@ -6,7 +6,7 @@ export const START = new Date("2026-11-22T09:00:00-08:00");
 export const MINUTE = 60_000;
 
 /**
- * Every test starts with no Spotify bridge and a clock frozen at START that
+ * Every test starts with no Spotify bridge, no session hub and a clock frozen at START that
  * only moves when the test moves it, so nothing depends on the real time, on
  * how fast the machine is, or on what it happens to be playing.
  */
@@ -17,6 +17,8 @@ export const test = base.extend<{ app: Page }>({
 		await page.route("**/api/spotify**", (route) =>
 			route.fulfill({ json: { state: "unsupported" } }),
 		);
+		// Every test shares one server. Keep them from publishing over each other.
+		await page.route("**/api/session**", (route) => route.fulfill({ status: 404 }));
 		await page.goto("/");
 		await expect(page.getByRole("timer")).toBeVisible();
 		await page.clock.pauseAt(START);

@@ -1,7 +1,8 @@
 import { clockText, spanText } from "./core/format.ts";
 import { audit, type Ledger, parseLedger } from "./core/ledger.ts";
 import { newlyEarned } from "./core/rewards.ts";
-import { dayKey } from "./core/stats.ts";
+import { dayKey, summarize } from "./core/stats.ts";
+import { statusOf } from "./core/status.ts";
 import {
 	initialState,
 	MINUTE,
@@ -19,6 +20,7 @@ import {
 import { Chime } from "./platform/chime.ts";
 import { type DepositResult, ledgerStore } from "./platform/ledger-store.ts";
 import { watchNowPlaying } from "./platform/now-playing-client.ts";
+import { linkSession } from "./platform/session-link.ts";
 import { jsonStore } from "./platform/storage.ts";
 import { startTicker } from "./platform/ticker.ts";
 import { ScreenAwake } from "./platform/wakelock.ts";
@@ -134,10 +136,18 @@ export function startApp(root: HTMLElement): void {
 		importLedger: (file) => void importLedger(file),
 	});
 
+	// Lets the notch app follow along, and start or pause the timer from there.
+	const link = linkSession((event) => dispatch(event));
+	/** Tells the server where the timer and today's bank stand. */
+	function publish(): void {
+		link.publish(statusOf(state, summarize(ledger, Date.now())));
+	}
+
 	/** Redraws the bank and re-verifies the chain behind it. */
 	function showLedger(next: Ledger, droppedId?: string): void {
 		ledger = next;
 		bank.render(ledger, Date.now(), droppedId);
+		publish();
 		void audit(next).then((result) => {
 			// A newer ledger may have arrived while this one was being hashed.
 			if (ledger === next) bank.setAudit(result, next.length);
@@ -204,6 +214,7 @@ export function startApp(root: HTMLElement): void {
 		if (dayKey(now) !== today) {
 			today = dayKey(now);
 			bank.render(ledger, now);
+			publish();
 		}
 	}
 
@@ -232,6 +243,7 @@ export function startApp(root: HTMLElement): void {
 		if (next !== state) {
 			state = next;
 			timerStore.save(state);
+			publish();
 		}
 		// Ticks, starts and pauses move the clock one honest second at a time.
 		// Every other change of the reading rolls the digits to their new value.
@@ -247,6 +259,7 @@ export function startApp(root: HTMLElement): void {
 		// Another tab moved the timer: follow it rather than run a second one.
 		state = other ?? initialState;
 		render(true);
+		publish();
 	});
 
 	// A mouse click should not leave focus parked on the button, or the next
