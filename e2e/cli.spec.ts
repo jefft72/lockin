@@ -21,7 +21,8 @@ function study(port: number, ...args: string[]): Promise<Result> {
 	return new Promise((resolve) => {
 		execFile(
 			process.execPath,
-			[CLI, ...args, "--port", String(port)],
+			// The notch app is a real window on a real screen: not from a test.
+			[CLI, ...args, "--port", String(port), "--no-notch"],
 			{ cwd: tmpdir(), env: { ...process.env, ...browser } },
 			(error, stdout, stderr) => {
 				resolve({ code: error ? Number(error.code) : 0, stdout, stderr });

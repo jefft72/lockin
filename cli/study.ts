@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { spotifyBridge } from "../bridge/spotify.ts";
 import { plan, probe, start, stop } from "./daemon.ts";
 import { fingerprint } from "./fingerprint.ts";
+import { launchNotch, notchApp } from "./notch.ts";
 import { openBrowser } from "./open.ts";
 import { createAppServer, loadSite } from "./server.ts";
 import { sessionHub } from "./session.ts";
@@ -26,6 +27,7 @@ options:
   --port <n>       serve on another port (default ${DEFAULT_PORT}). The bank belongs
                    to the address, so another port is another, empty bank.
   --no-open        do not open the browser
+  --no-notch       do not start the notch app (macOS)
   -h, --help       show this
   -v, --version    show the version
 `;
@@ -86,6 +88,7 @@ async function main(argv: string[]): Promise<number> {
 		options: {
 			port: { type: "string" },
 			"no-open": { type: "boolean", default: false },
+			"no-notch": { type: "boolean", default: false },
 			help: { type: "boolean", short: "h", default: false },
 			version: { type: "boolean", short: "v", default: false },
 		},
@@ -115,10 +118,18 @@ async function main(argv: string[]): Promise<number> {
 			const next = plan(found, buildOf(root));
 			if (next === "refuse") throw new Error(`${busy}. Free it, or pass --port.`);
 			if (next === "restart" && found.state === "running") await stop(port, found.identity);
+			let identity = found.state === "running" ? found.identity : null;
 			if (next !== "open") {
 				const self = fileURLToPath(import.meta.url);
 				const logFile = join(tmpdir(), `lockin-${port}.log`);
-				await start(port, [process.execPath, self, "serve", "--port", String(port)], logFile);
+				const command = [process.execPath, self, "serve", "--port", String(port)] as const;
+				identity = await start(port, command, logFile);
+			}
+			// The notch app follows one server and quits with it, so a new server
+			// needs a new one. A server that already has one is left alone.
+			const notch = values["no-notch"] ? null : notchApp(root);
+			if (notch && !identity?.notch) {
+				await launchNotch(notch, port, join(tmpdir(), `lockin-notch-${port}.log`));
 			}
 			const opened = values["no-open"] ? true : await openBrowser(url);
 			console.log(`${next === "open" ? "running" : `${next}ed`} · ${url}`);

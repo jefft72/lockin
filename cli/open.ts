@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { closeSync, openSync } from "node:fs";
 
 /** The command that opens a URL in a browser on this machine. */
 export function opener(
@@ -13,14 +14,20 @@ export function opener(
 }
 
 /**
- * Opens a URL in the browser. Resolves once the opener has been launched, or
- * false if it could not be. It does not wait for the opener to finish: some
- * stay alive for as long as the browser does.
+ * Starts a program that outlives this one. Resolves once it has been
+ * launched, or false if it could not be. It does not wait for the program to
+ * finish: some stay alive for as long as the thing they opened does.
  */
-export function openBrowser(url: string, command = opener()): Promise<boolean> {
+export function launch(
+	command: readonly [string, ...string[]],
+	logFile?: string,
+): Promise<boolean> {
 	const [file, ...args] = command;
 	return new Promise((resolve) => {
-		const child = spawn(file, [...args, url], { stdio: "ignore", detached: true });
+		const log = logFile === undefined ? undefined : openSync(logFile, "w");
+		const output = log ?? "ignore";
+		const child = spawn(file, args, { stdio: ["ignore", output, output], detached: true });
+		if (log !== undefined) closeSync(log);
 		child.once("error", () => resolve(false));
 		child.once("spawn", () => {
 			// Only now is it safe to stop holding this process open for it.
@@ -28,4 +35,9 @@ export function openBrowser(url: string, command = opener()): Promise<boolean> {
 			resolve(true);
 		});
 	});
+}
+
+/** Opens a URL in the browser. Resolves false if no browser could be launched. */
+export function openBrowser(url: string, command = opener()): Promise<boolean> {
+	return launch([...command, url]);
 }
