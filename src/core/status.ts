@@ -1,3 +1,4 @@
+import type { Prefs } from "./prefs.ts";
 import type { Summary } from "./stats.ts";
 import {
 	armedMs,
@@ -25,14 +26,23 @@ export interface Status {
 	readonly todayMs: number;
 	readonly todaySessions: number;
 	readonly streakDays: number;
+	/** Focus time aimed for today. 0 when there is no goal. */
+	readonly goalMs: number;
+	/** The server should pause the music whenever a session stops. */
+	readonly pauseMusic: boolean;
+	/** The notch app should pause a session when the Mac sleeps or locks. */
+	readonly pauseWhenAway: boolean;
 }
+
+/** The preferences that anything outside the page acts on. */
+export type SharedPrefs = Pick<Prefs, "goalMs" | "pauseMusic" | "pauseWhenAway">;
 
 export type StatusClock =
 	| { readonly kind: "idle" }
 	| { readonly kind: "running"; readonly deadline: number }
 	| { readonly kind: "paused"; readonly remainingMs: number };
 
-export function statusOf(state: TimerState, summary: Summary): Status {
+export function statusOf(state: TimerState, summary: Summary, prefs: SharedPrefs): Status {
 	const { phase, run } = state;
 	const totalMs = run?.totalMs ?? armedMs(state);
 	return {
@@ -43,6 +53,9 @@ export function statusOf(state: TimerState, summary: Summary): Status {
 		todayMs: summary.todayMs,
 		todaySessions: summary.todaySessions,
 		streakDays: summary.streakDays,
+		goalMs: prefs.goalMs,
+		pauseMusic: prefs.pauseMusic,
+		pauseWhenAway: prefs.pauseWhenAway,
 	};
 }
 
@@ -93,6 +106,14 @@ export function parseStatus(value: unknown): Status | null {
 	// Stretches run one after another and stay inside the run.
 	if (ends.some((end, i) => end > (v.totalMs as number) || end <= (ends[i - 1] ?? 0))) return null;
 	if (!isCount(v.todayMs) || !isCount(v.todaySessions) || !isCount(v.streakDays)) return null;
+	// A page still running an older version does not send these. It gets
+	// nothing done on its behalf rather than being refused.
+	const goalMs = v.goalMs ?? 0;
+	const pauseMusic = v.pauseMusic ?? false;
+	const pauseWhenAway = v.pauseWhenAway ?? false;
+	if (!isCount(goalMs) || typeof pauseMusic !== "boolean" || typeof pauseWhenAway !== "boolean") {
+		return null;
+	}
 	return {
 		phase: v.phase,
 		totalMs: v.totalMs,
@@ -101,6 +122,9 @@ export function parseStatus(value: unknown): Status | null {
 		todayMs: v.todayMs,
 		todaySessions: v.todaySessions,
 		streakDays: v.streakDays,
+		goalMs,
+		pauseMusic,
+		pauseWhenAway,
 	};
 }
 

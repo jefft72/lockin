@@ -2,16 +2,18 @@ import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { BRIDGE_HEADER } from "../src/core/now-playing.ts";
+import { defaultPrefs } from "../src/core/prefs.ts";
 import { summarize } from "../src/core/stats.ts";
 import { SESSION_PATH, type SessionMessage, type Status, statusOf } from "../src/core/status.ts";
 import { initialState, MINUTE, reduce } from "../src/core/timer.ts";
 import { type SessionHub, sessionHub } from "./session.ts";
 
 const T0 = 1_800_000_000_000;
-const idle: Status = statusOf(initialState, summarize([], T0));
+const idle: Status = statusOf(initialState, summarize([], T0), defaultPrefs);
 const running: Status = statusOf(
 	reduce(initialState, { type: "start", now: T0, id: "run-1" })[0],
 	summarize([], T0),
+	defaultPrefs,
 );
 
 let server: Server | undefined;
