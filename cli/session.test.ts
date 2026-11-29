@@ -211,6 +211,45 @@ describe("commands", () => {
 		expect(notch.messages.every((message) => message.type === "status")).toBe(true);
 	});
 
+	it("can wait to hear that a page carried it out", async () => {
+		await serve();
+		await publish(running);
+		listen("page");
+		// A page that does as it is told: on a pause command it publishes a paused status.
+		const paused: Status = { ...running, clock: { kind: "paused", remainingMs: 20 * MINUTE } };
+		const obeying = (async () => {
+			await new Promise((resolve) => setTimeout(resolve, 60));
+			await publish(paused);
+		})();
+		const response = await fetch(`${origin}${SESSION_PATH}/pause?confirm=1`, {
+			method: "POST",
+			headers: trusted(),
+		});
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ pages: 1, confirmed: true });
+		await obeying;
+
+		// Already paused: confirmed at once, with nothing left to wait for.
+		const again = await fetch(`${origin}${SESSION_PATH}/pause?confirm=1`, {
+			method: "POST",
+			headers: trusted(),
+		});
+		expect(await again.json()).toEqual({ pages: 1, confirmed: true });
+	});
+
+	it("gives up waiting on a page that never acts", async () => {
+		await serve();
+		await publish(running);
+		listen("page");
+		const before = Date.now();
+		const response = await fetch(`${origin}${SESSION_PATH}/pause?confirm=1`, {
+			method: "POST",
+			headers: trusted(),
+		});
+		expect(await response.json()).toEqual({ pages: 1, confirmed: false });
+		expect(Date.now() - before).toBeLessThan(2000);
+	});
+
 	it("says so when no page is open to carry one out", async () => {
 		await serve();
 		const response = await send("start");
@@ -224,6 +263,23 @@ describe("commands", () => {
 		for (const command of ["bank", "reset", "setDuration"]) {
 			expect((await send(command)).status).toBe(404);
 		}
+	});
+});
+
+describe("watching", () => {
+	it("hears each new status once, until it stops listening", async () => {
+		await serve();
+		const heard: Status[] = [];
+		const stop = hub.watch((status) => heard.push(status));
+		expect(hub.status).toBeNull();
+		await publish(idle);
+		await publish(idle);
+		await publish(running);
+		expect(heard).toEqual([idle, running]);
+		expect(hub.status).toEqual(running);
+		stop();
+		await publish(idle);
+		expect(heard).toHaveLength(2);
 	});
 });
 

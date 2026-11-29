@@ -17,6 +17,8 @@ const MAX_BODY_BYTES = 4096;
 const HEARTBEAT_MS = 15_000;
 /** How long to wait for goodbyes to be written before giving up on them. */
 const FAREWELL_MS = 250;
+/** How long a command that asked for confirmation waits for a page to act on it. */
+const CONFIRM_MS = 700;
 
 type Role = "page" | "notch";
 type Next = () => void;
@@ -26,6 +28,10 @@ export interface SessionHub {
 	handle(request: IncomingMessage, response: ServerResponse, next: Next): void;
 	/** Whether a notch app is listening right now. */
 	readonly notchConnected: boolean;
+	/** The latest status any page has published, if one has. */
+	readonly status: Status | null;
+	/** Calls `listener` with each new status. Returns a function that stops it. */
+	watch(listener: (status: Status) => void): () => void;
 	/** Tells every listener the server is going away on purpose, then lets go of them. */
 	close(): Promise<void>;
 }
@@ -73,6 +79,7 @@ export function sessionHub(
 	newId: () => string = randomUUID,
 ): SessionHub {
 	const listeners = new Map<ServerResponse, Role>();
+	const watchers = new Set<(status: Status) => void>();
 	let status: Status | null = null;
 	/** The status as it was received, to tell a change from a repeat. */
 	let fingerprint = "";
@@ -132,24 +139,62 @@ export function sessionHub(
 			status = parsed;
 			rev += 1;
 			broadcast(current());
+			for (const watcher of [...watchers]) watcher(parsed);
 		}
 		reply(response, 204);
 	}
 
-	function command(response: ServerResponse, name: RemoteCommand): void {
+	/** Resolves true once the clock is, or stops being, running. False if it takes too long. */
+	function settled(running: boolean): Promise<boolean> {
+		const done = () => (status?.clock.kind === "running") === running;
+		if (done()) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const finish = (result: boolean) => {
+				clearTimeout(timer);
+				watchers.delete(check);
+				resolve(result);
+			};
+			const check = () => {
+				if (done()) finish(true);
+			};
+			const timer = setTimeout(() => finish(false), CONFIRM_MS);
+			watchers.add(check);
+		});
+	}
+
+	async function command(
+		response: ServerResponse,
+		name: RemoteCommand,
+		confirm: boolean,
+	): Promise<void> {
 		const pages = count("page");
-		if (pages > 0) {
-			const event: RemoteEvent =
-				name === "start" ? { type: name, now: now(), id: newId() } : { type: name, now: now() };
-			broadcast({ type: "command", event }, "page");
+		if (pages === 0) {
+			// With no page open there is nothing to carry the command out.
+			reply(response, 409, { pages });
+			return;
 		}
-		// With no page open there is nothing to carry the command out.
-		reply(response, pages > 0 ? 202 : 409, { pages });
+		const event: RemoteEvent =
+			name === "start" ? { type: name, now: now(), id: newId() } : { type: name, now: now() };
+		broadcast({ type: "command", event }, "page");
+		if (!confirm) {
+			reply(response, 202, { pages });
+			return;
+		}
+		// The caller is about to do something that cannot wait, like let the Mac
+		// sleep, and needs to know the page really got there first.
+		reply(response, 200, { pages, confirmed: await settled(name === "start") });
 	}
 
 	return {
 		get notchConnected() {
 			return count("notch") > 0;
+		},
+		get status() {
+			return status;
+		},
+		watch(listener) {
+			watchers.add(listener);
+			return () => watchers.delete(listener);
 		},
 
 		handle(request, response, next) {
@@ -172,7 +217,7 @@ export function sessionHub(
 				return;
 			}
 			if (method === "PUT") void publish(request, response);
-			else if (isCommand(action)) command(response, action);
+			else if (isCommand(action)) void command(response, action, url.searchParams.has("confirm"));
 			else if (action === "events") {
 				subscribe(request, response, url.searchParams.get("role") === "page" ? "page" : "notch");
 			} else reply(response, 200, current());
