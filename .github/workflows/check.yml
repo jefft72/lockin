@@ -52,3 +52,57 @@ jobs:
           name: test-results-node-${{ matrix.node }}
           path: test-results
           retention-days: 7
+
+  notch:
+    name: Build, test and run the notch app on macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Toolchain
+        run: swift --version
+      - name: Swift style
+        run: swift format lint --strict --recursive notch/Sources notch/Tests notch/Package.swift
+      - name: Swift tests
+        run: npm run test:notch
+      - name: Install
+        run: npm ci
+      - name: Build the app and the notch bundle
+        run: npm run build
+      - name: Verify the bundle's signature
+        run: codesign --verify --strict --verbose native/LockinNotch.app
+      - name: Draw every notch state
+        run: native/LockinNotch.app/Contents/MacOS/LockinNotch --snapshot notch-snapshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notch-snapshots
+          path: notch-snapshots
+          retention-days: 14
+      - name: Install globally and follow the notch app through a server's life
+        run: |
+          npm run install:global
+          cd "$RUNNER_TEMP"
+          study --no-open
+          # The notch app connects to the server it was started for.
+          for attempt in $(seq 1 50); do
+            curl --fail --silent http://127.0.0.1:2525/api/lockin | grep -q '"notch":true' && break
+            sleep 0.2
+          done
+          curl --fail --silent http://127.0.0.1:2525/api/lockin | grep '"notch":true'
+          pgrep -x LockinNotch
+          # Asking again finds the server and its notch app, and starts neither twice.
+          study --no-open
+          test "$(pgrep -x LockinNotch | wc -l)" -eq 1
+          # It leaves with the server.
+          study stop
+          for attempt in $(seq 1 50); do
+            pgrep -x LockinNotch > /dev/null || break
+            sleep 0.2
+          done
+          ! pgrep -x LockinNotch
