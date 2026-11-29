@@ -19,17 +19,18 @@ export function isLoopbackHost(host: string | undefined): boolean {
 }
 
 /**
- * The bridge can pause someone's music, so it only answers the page it was
- * served with:
+ * Decides whether a local API request may go ahead, or which status refuses
+ * it. These endpoints can pause someone's music and start their timer, so
+ * they only answer the page they were served with:
  *  - the Host must be loopback, which defeats DNS rebinding;
- *  - commands must come from that same origin and carry a custom header that
- *    a cross-site form or image request cannot set, which defeats requests
- *    from any other page in the browser.
+ *  - anything that changes state must come from that same origin and carry a
+ *    custom header that a cross-site form or image request cannot set, which
+ *    defeats requests from any other page in the browser.
  */
-function refusal(request: IncomingMessage, isCommand: boolean): number | null {
+export function refusal(request: IncomingMessage, changesState: boolean): number | null {
 	const host = request.headers.host;
 	if (!isLoopbackHost(host)) return 403;
-	if (!isCommand) return null;
+	if (!changesState) return null;
 	if (request.headers[BRIDGE_HEADER] !== "1") return 403;
 	const origin = request.headers.origin;
 	if (origin !== `http://${host}`) return 403;

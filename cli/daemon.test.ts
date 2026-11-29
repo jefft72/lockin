@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { plan, probe } from "./daemon.ts";
 import { IDENTITY_PATH, type Identity } from "./server.ts";
 
-const identity: Identity = { name: "lockin", build: "abc", pid: 4242 };
+const identity: Identity = { name: "lockin", build: "abc", pid: 4242, notch: false };
 
 describe("plan", () => {
 	it("starts when the port is free", () => {

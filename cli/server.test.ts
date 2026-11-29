@@ -28,7 +28,7 @@ afterEach(async () => {
 
 async function serve(): Promise<string> {
 	const bridge = spotifyBridge(async () => JSON.stringify({ state: "closed" }), "darwin", 0);
-	server = createAppServer(loadSite(webRoot), bridge);
+	server = createAppServer(loadSite(webRoot), bridge, { build: "abc123" });
 	await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
 	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
@@ -52,13 +52,6 @@ describe("loadSite", () => {
 	it("refuses a directory with no built app in it", () => {
 		rmSync(join(webRoot, "index.html"));
 		expect(() => loadSite(webRoot)).toThrow(/no built app/);
-	});
-
-	it("fingerprints the build by its contents", () => {
-		const before = loadSite(webRoot).build;
-		expect(loadSite(webRoot).build).toBe(before);
-		writeFileSync(join(webRoot, "assets", "app-abc123.js"), "console.log(2)");
-		expect(loadSite(webRoot).build).not.toBe(before);
 	});
 });
 
@@ -117,7 +110,7 @@ describe("createAppServer", () => {
 	it("identifies itself, but only to this machine", async () => {
 		const origin = await serve();
 		const identity = parseIdentity(await (await fetch(origin + IDENTITY_PATH)).json());
-		expect(identity).toEqual({ name: "lockin", build: loadSite(webRoot).build, pid: process.pid });
+		expect(identity).toEqual({ name: "lockin", build: "abc123", pid: process.pid, notch: false });
 		expect((await raw(origin, IDENTITY_PATH, { Host: "evil.example" })).status).toBe(404);
 	});
 
@@ -139,5 +132,14 @@ describe("parseIdentity", () => {
 			expect(parseIdentity(value)).toBeNull();
 		}
 		expect(parseIdentity({ name: "lockin", build: "x", pid: 0 })).toBeNull();
+	});
+
+	it("takes a server that predates the notch as having none", () => {
+		expect(parseIdentity({ name: "lockin", build: "x", pid: 7 })).toEqual({
+			name: "lockin",
+			build: "x",
+			pid: 7,
+			notch: false,
+		});
 	});
 });

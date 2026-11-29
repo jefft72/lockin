@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { spotifyBridge } from "../bridge/spotify.ts";
 import { plan, probe, start, stop } from "./daemon.ts";
+import { fingerprint } from "./fingerprint.ts";
 import { openBrowser } from "./open.ts";
 import { createAppServer, loadSite } from "./server.ts";
+import { sessionHub } from "./session.ts";
 
 // The bank lives in the browser's storage for this exact address, so the
 // default port is a promise: change it and the bank appears empty.
@@ -50,8 +52,16 @@ function parsePort(value: string | undefined): number {
 	return port;
 }
 
-function serve(port: number, webRoot: string): void {
-	const server = createAppServer(loadSite(webRoot), spotifyBridge());
+/**
+ * Identifies this installed copy: the page, the command and the notch app. A
+ * server started by any other copy gets replaced.
+ */
+const buildOf = (root: string) => fingerprint(root, ["dist", "build", "native"]);
+
+function serve(port: number, root: string): void {
+	const hub = sessionHub();
+	const site = loadSite(join(root, "dist"));
+	const server = createAppServer(site, spotifyBridge(), { build: buildOf(root), hub });
 	server.once("error", (error: NodeJS.ErrnoException) => {
 		const reason = error.code === "EADDRINUSE" ? `port ${port} is already in use` : error.message;
 		console.error(`study: ${reason}`);
@@ -60,8 +70,9 @@ function serve(port: number, webRoot: string): void {
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		process.once(signal, () => {
 			server.close(() => process.exit(0));
-			// Browsers hold connections open. Do not wait for them.
-			server.closeAllConnections();
+			// Tell listeners this is deliberate, then drop every connection:
+			// browsers hold theirs open and would keep the server alive.
+			void hub.close().then(() => server.closeAllConnections());
 		});
 	}
 	// Loopback only: this is one person's timer, not a service.
@@ -92,17 +103,16 @@ async function main(argv: string[]): Promise<number> {
 	const command = positionals[0] ?? "start";
 	const port = parsePort(values.port);
 	const url = `http://127.0.0.1:${port}`;
-	const webRoot = join(root, "dist");
 	const busy = `port ${port} is in use by something else`;
 
 	switch (command) {
 		case "serve":
-			serve(port, webRoot);
+			serve(port, root);
 			return 0;
 
 		case "start": {
 			const found = await probe(port);
-			const next = plan(found, loadSite(webRoot).build);
+			const next = plan(found, buildOf(root));
 			if (next === "refuse") throw new Error(`${busy}. Free it, or pass --port.`);
 			if (next === "restart" && found.state === "running") await stop(port, found.identity);
 			if (next !== "open") {
