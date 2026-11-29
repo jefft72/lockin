@@ -38,8 +38,12 @@ public enum Layout {
     public static let barHeight: CGFloat = 3
     public static let summaryTop: CGFloat = 76
     public static let lineHeight: CGFloat = 14
-    public static let songTop: CGFloat = 104
-    public static let songBarTop: CGFloat = 125
+    public static let goalBarTop: CGFloat = 96
+    public static let goalBarHeight: CGFloat = 2
+    public static let musicTop: CGFloat = 114
+    /// The album cover is a square this size, with the track beside it.
+    public static let artSize: CGFloat = 36
+    public static let songBarTop: CGFloat = 158
     public static let songBarHeight: CGFloat = 2
     public static let bottomPadding: CGFloat = 16
 
@@ -55,7 +59,7 @@ public enum Layout {
             return CGSize(width: metrics.width + 2 * ear, height: metrics.height)
         case .expanded:
             let bodyBottom =
-                scene.music == nil ? summaryTop + lineHeight : songBarTop + songBarHeight
+                scene.music == nil ? goalBarTop + goalBarHeight : songBarTop + songBarHeight
             return CGSize(
                 width: panelWidth(metrics), height: metrics.height + bodyBottom + bottomPadding)
         }

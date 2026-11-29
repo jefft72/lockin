@@ -51,6 +51,12 @@ public func clockText(_ totalSeconds: Int) -> String {
     return String(format: "%02d:%02d", seconds / 60, seconds % 60)
 }
 
+/// A daily goal: "5h" when it is whole hours, otherwise like any other span.
+public func goalText(_ ms: Double) -> String {
+    let minutes = Int((max(0, ms) / 60_000).rounded(.down))
+    return minutes >= 60 && minutes % 60 == 0 ? "\(minutes / 60)h" : spanText(ms)
+}
+
 /// A span of time for humans: "45m", "1h 05m". Rounds down to whole minutes.
 public func spanText(_ ms: Double) -> String {
     let minutes = Int((max(0, ms) / 60_000).rounded(.down))

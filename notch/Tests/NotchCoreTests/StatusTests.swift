@@ -24,6 +24,24 @@ func focus(_ clock: Clock, total: Double = 25 * minute) -> Status {
         #expect(ServerMessage.parse(line: line) == .status(rev: 3, pages: 1, status: expected))
     }
 
+    @Test func readsTheSettingsNewerPagesSend() {
+        let line =
+            #"data: {"type":"status","rev":1,"pages":1,"status":{"phase":"focus","totalMs":1500000,"clock":{"kind":"idle"},"stretchEnds":[],"todayMs":0,"todaySessions":0,"streakDays":0,"goalMs":18000000,"pauseMusic":true,"pauseWhenAway":true}}"#
+        guard case .status(_, _, let status) = ServerMessage.parse(line: line) else {
+            Issue.record("not a status")
+            return
+        }
+        #expect(status?.goalMs == 300 * minute)
+        #expect(status?.pauseWhenAway == true)
+    }
+
+    @Test func readsAMessageOnItsOwnAsTheStatusEndpointReturnsIt() {
+        let json = #"{"type":"status","rev":4,"pages":2,"status":null}"#
+        #expect(
+            ServerMessage.parse(json: Data(json.utf8)) == .status(rev: 4, pages: 2, status: nil))
+        #expect(ServerMessage.parse(json: Data("nope".utf8)) == nil)
+    }
+
     @Test func readsEveryKindOfClockAndPhase() {
         func clock(_ json: String) -> Clock? {
             let line =
@@ -77,6 +95,16 @@ func focus(_ clock: Clock, total: Double = 25 * minute) -> Status {
             #"{"state":"playing","track":{"id":"spotify:track:1","name":"Midnight City","artist":"M83","album":"x","durationMs":240000,"positionMs":60000}}"#
         #expect(decode(json) == .playing(track))
         #expect(decode(json.replacingOccurrences(of: "playing", with: "paused")) == .paused(track))
+
+        var withCover = track
+        withCover.artworkUrl = "https://i.scdn.co/image/abc"
+        let coverJson = json.replacingOccurrences(
+            of: #""positionMs":60000"#,
+            with: #""positionMs":60000,"artworkUrl":"https://i.scdn.co/image/abc""#)
+        #expect(decode(coverJson) == .playing(withCover))
+        let noCover = json.replacingOccurrences(
+            of: #""positionMs":60000"#, with: #""positionMs":60000,"artworkUrl":null"#)
+        #expect(decode(noCover) == .playing(track))
     }
 
     @Test func refusesNonsense() {
@@ -148,5 +176,8 @@ func focus(_ clock: Clock, total: Double = 25 * minute) -> Status {
         #expect(spanText(0) == "0m")
         #expect(spanText(45 * minute + 59_000) == "45m")
         #expect(spanText(65 * minute) == "1h 05m")
+        #expect(goalText(300 * minute) == "5h")
+        #expect(goalText(330 * minute) == "5h 30m")
+        #expect(goalText(30 * minute) == "30m")
     }
 }

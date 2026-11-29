@@ -80,6 +80,27 @@ private func state(
                 == "today 1h 40m · 1 session · streak 1 day")
     }
 
+    @Test func showsTheGoalWhenThereIsOne() {
+        var status = focus(.idle)
+        status.todayMs = 100 * minute
+        status.todaySessions = 3
+        status.streakDays = 7
+        // An older page sends no goal at all.
+        #expect(Scene.make(state: state(status), now: t0).goalFill == nil)
+        status.goalMs = 0
+        #expect(Scene.make(state: state(status), now: t0).goalFill == nil)
+
+        status.goalMs = 300 * minute
+        let scene = Scene.make(state: state(status), now: t0)
+        #expect(scene.summary == "today 1h 40m / 5h · 3 sessions · streak 7 days")
+        #expect(scene.goalFill == 100.0 / 300.0)
+
+        status.goalMs = 90 * minute
+        let past = Scene.make(state: state(status), now: t0)
+        #expect(past.summary == "today 1h 40m / 1h 30m · 3 sessions · streak 7 days")
+        #expect(past.goalFill == 1)
+    }
+
     @Test func hasSomethingToSayBeforeAnyPageHasReported() {
         let scene = Scene.make(state: state(nil, pages: 0, hovering: true), now: t0)
         #expect(scene.time == "--:--")
@@ -118,7 +139,13 @@ private func state(
         let playing = Scene.make(state: state(running, music: .playing(track)), now: t0).music
         #expect(
             playing
-                == MusicRow(name: "Midnight City", artist: "M83", isPlaying: true, progress: 0.25))
+                == MusicRow(
+                    name: "Midnight City", artist: "M83", isPlaying: true, progress: 0.25,
+                    artworkURL: nil))
+        var withCover = track
+        withCover.artworkUrl = "https://i.scdn.co/image/abc"
+        let scene = Scene.make(state: state(running, music: .paused(withCover)), now: t0)
+        #expect(scene.music?.artworkURL == "https://i.scdn.co/image/abc")
     }
 
     @Test func movesAPlayingTrackAlongBetweenReads() {
@@ -154,14 +181,14 @@ private func state(
         let track = Track(name: "a", artist: "b", durationMs: 1, positionMs: 0)
         let withMusic = size(state(running, hovering: true, music: .playing(track)))
         #expect(plain.width == 400 && withMusic.width == 400)
-        let expected: CGFloat = 144
+        let expected: CGFloat = 38 + 96 + 2 + 16
         #expect(plain.height == expected)
         #expect(withMusic.height > plain.height)
     }
 
     @Test func hangsFromTheTopOfTheScreenCentredOnTheNotch() {
-        let frame = Layout.frame(size: CGSize(width: 400, height: 144), screen: screen)
-        #expect(frame == CGRect(x: 700, y: 1025, width: 400, height: 144))
+        let frame = Layout.frame(size: CGSize(width: 400, height: 152), screen: screen)
+        #expect(frame == CGRect(x: 700, y: 1017, width: 400, height: 152))
         #expect(frame.maxY == screen.maxY)
         #expect(frame.midX == screen.midX)
     }

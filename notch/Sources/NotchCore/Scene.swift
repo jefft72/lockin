@@ -29,6 +29,8 @@ public struct MusicRow: Equatable, Sendable {
     public var artist: String
     public var isPlaying: Bool
     public var progress: Double
+    /// Where the album cover can be fetched, when there is one.
+    public var artworkURL: String?
 }
 
 /// Everything the notch knows, from which a scene is drawn.
@@ -62,6 +64,8 @@ public struct Scene: Equatable, Sendable {
     public var action: TimerAction
     public var actionLabel: String
     public var summary: String
+    /// How far today is towards the goal, 0 to 1. Nil when there is no goal.
+    public var goalFill: Double?
     public var music: MusicRow?
 
     /// How long an alert blinks before it settles on solid white.
@@ -111,7 +115,8 @@ public struct Scene: Equatable, Sendable {
             let position = track.positionMs + (isPlaying ? max(0, now - state.musicAt) : 0)
             music = MusicRow(
                 name: track.name, artist: track.artist, isPlaying: isPlaying,
-                progress: track.durationMs > 0 ? min(1, max(0, position / track.durationMs)) : 0)
+                progress: track.durationMs > 0 ? min(1, max(0, position / track.durationMs)) : 0,
+                artworkURL: track.artworkUrl)
         default:
             music = nil
         }
@@ -128,12 +133,22 @@ public struct Scene: Equatable, Sendable {
             action: action,
             actionLabel: actionLabel,
             summary: status.map(summaryText) ?? "open the timer to begin",
+            goalFill: status.flatMap(goalFill),
             music: music)
     }
 
     private static func summaryText(_ status: Status) -> String {
         let sessions = status.todaySessions == 1 ? "1 session" : "\(status.todaySessions) sessions"
         let streak = status.streakDays == 1 ? "1 day" : "\(status.streakDays) days"
-        return "today \(spanText(status.todayMs)) · \(sessions) · streak \(streak)"
+        let goal = goalOf(status).map { " / \(goalText($0))" } ?? ""
+        return "today \(spanText(status.todayMs))\(goal) · \(sessions) · streak \(streak)"
+    }
+
+    private static func goalOf(_ status: Status) -> Double? {
+        status.goalMs.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private static func goalFill(_ status: Status) -> Double? {
+        goalOf(status).map { min(1, status.todayMs / $0) }
     }
 }
