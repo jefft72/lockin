@@ -84,6 +84,18 @@ jobs:
           name: notch-snapshots
           path: notch-snapshots
           retention-days: 14
+      - name: Install browser
+        run: npx playwright install chromium
+      - name: Drive the real notch app from a real page
+        run: npx playwright test notch
+        env:
+          LOCKIN_E2E_NOTCH: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-results-notch
+          path: test-results
+          retention-days: 7
       - name: Install globally and follow the notch app through a server's life
         run: |
           npm run install:global
