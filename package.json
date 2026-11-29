@@ -11,18 +11,20 @@
 	},
 	"files": [
 		"dist",
-		"build"
+		"build",
+		"native"
 	],
 	"scripts": {
 		"dev": "vite",
 		"start": "npm run build && node build/cli/study.js",
-		"build": "vite build && tsc -p tsconfig.cli.json",
+		"build": "vite build && tsc -p tsconfig.cli.json && node scripts/build-notch.mjs",
 		"prepack": "npm run build",
 		"install:global": "npm pack && npm install -g ./lockin-$npm_package_version.tgz",
 		"typecheck": "tsc --noEmit",
 		"lint": "biome check . && tsc --noEmit",
 		"format": "biome check --write .",
 		"test": "vitest run",
+		"test:notch": "swift test --package-path notch",
 		"test:e2e": "playwright test"
 	},
 	"devDependencies": {

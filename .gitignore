@@ -8,3 +8,6 @@ playwright-report/
 *.tsbuildinfo
 build/
 *.tgz
+native/
+notch/.build/
+.swiftpm/
